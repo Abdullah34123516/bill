@@ -1,4 +1,5 @@
-import { RouterOSAPI } from 'routeros-client'
+// Import RouterOSAPI dynamically to avoid build-time issues
+let RouterOSAPI: any
 import { db } from '@/lib/db'
 
 export interface MikroTikCredentials {
@@ -34,15 +35,29 @@ export interface ActiveSession {
 }
 
 export class MikroTikAPI {
-  private connection: RouterOSAPI | null = null
+  private connection: any = null
   private credentials: MikroTikCredentials
 
   constructor(credentials: MikroTikCredentials) {
     this.credentials = credentials
   }
 
+  private async loadRouterOSAPI(): Promise<void> {
+    if (!RouterOSAPI) {
+      try {
+        // Dynamic import to avoid build-time issues
+        const routerosClient = await import('routeros-client')
+        RouterOSAPI = routerosClient.RouterOSAPI
+      } catch (error) {
+        throw new Error(`Failed to load RouterOS API: ${error}`)
+      }
+    }
+  }
+
   async connect(): Promise<void> {
     try {
+      await this.loadRouterOSAPI()
+      
       this.connection = new RouterOSAPI({
         host: this.credentials.host,
         port: this.credentials.port,
@@ -321,29 +336,42 @@ export class MikroTikSync {
         if (customer) {
           const uptimeSeconds = this.parseUptime(session.uptime)
           
-          await db.session.upsert({
-            where: { sessionId: session.id },
-            update: {
-              ipAddress: session.address,
-              macAddress: session.callerId,
-              uptime: uptimeSeconds,
-              downloadBytes: BigInt(session.bytesIn),
-              uploadBytes: BigInt(session.bytesOut),
-              isActive: true,
-              endedAt: null,
-            },
-            create: {
-              customerId: customer.id,
-              routerId,
-              sessionId: session.id,
-              ipAddress: session.address,
-              macAddress: session.callerId,
-              uptime: uptimeSeconds,
-              downloadBytes: BigInt(session.bytesIn),
-              uploadBytes: BigInt(session.bytesOut),
-              isActive: true,
-            },
+          // Check if session already exists
+          const existingSession = await db.session.findFirst({
+            where: { sessionId: session.id }
           })
+          
+          if (existingSession) {
+            // Update existing session
+            await db.session.update({
+              where: { id: existingSession.id },
+              data: {
+                sessionId: session.id,
+                ipAddress: session.address,
+                macAddress: session.callerId,
+                uptime: uptimeSeconds,
+                downloadBytes: BigInt(session.bytesIn),
+                uploadBytes: BigInt(session.bytesOut),
+                isActive: true,
+                endedAt: null,
+              },
+            })
+          } else {
+            // Create new session
+            await db.session.create({
+              data: {
+                customerId: customer.id,
+                routerId,
+                sessionId: session.id,
+                ipAddress: session.address,
+                macAddress: session.callerId,
+                uptime: uptimeSeconds,
+                downloadBytes: BigInt(session.bytesIn),
+                uploadBytes: BigInt(session.bytesOut),
+                isActive: true,
+              },
+            })
+          }
 
           syncedCount++
         }
@@ -477,19 +505,42 @@ export class MikroTikSync {
         if (customer) {
           const uptimeSeconds = this.parseUptime(session.uptime)
           
-          await db.session.create({
-            data: {
-              customerId: customer.id,
-              routerId,
-              sessionId: session.id,
-              ipAddress: session.address,
-              macAddress: session.callerId,
-              uptime: uptimeSeconds,
-              downloadBytes: BigInt(session.bytesIn),
-              uploadBytes: BigInt(session.bytesOut),
-              isActive: true,
-            },
+          // Check if session already exists
+          const existingSession = await db.session.findFirst({
+            where: { sessionId: session.id }
           })
+          
+          if (existingSession) {
+            // Update existing session
+            await db.session.update({
+              where: { id: existingSession.id },
+              data: {
+                sessionId: session.id,
+                ipAddress: session.address,
+                macAddress: session.callerId,
+                uptime: uptimeSeconds,
+                downloadBytes: BigInt(session.bytesIn),
+                uploadBytes: BigInt(session.bytesOut),
+                isActive: true,
+                endedAt: null,
+              },
+            })
+          } else {
+            // Create new session
+            await db.session.create({
+              data: {
+                customerId: customer.id,
+                routerId,
+                sessionId: session.id,
+                ipAddress: session.address,
+                macAddress: session.callerId,
+                uptime: uptimeSeconds,
+                downloadBytes: BigInt(session.bytesIn),
+                uploadBytes: BigInt(session.bytesOut),
+                isActive: true,
+              },
+            })
+          }
 
           changes.sessionsAdded++
         }

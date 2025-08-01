@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Loader2 } from "lucide-react"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Loader2, AlertTriangle } from "lucide-react"
 
 interface AddRouterDialogProps {
   open: boolean
@@ -21,9 +22,11 @@ export function AddRouterDialog({ open, onOpenChange, onSuccess }: AddRouterDial
     port: "8728",
     username: "",
     password: "",
+    skipConnectionTest: false,
   })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [canSkip, setCanSkip] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -34,22 +37,37 @@ export function AddRouterDialog({ open, onOpenChange, onSuccess }: AddRouterDial
       const response = await fetch("/api/routers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          name: formData.name,
+          host: formData.host,
+          port: parseInt(formData.port),
+          username: formData.username,
+          password: formData.password,
+          skipConnectionTest: formData.skipConnectionTest,
+        }),
       })
 
       if (response.ok) {
+        const data = await response.json()
         setFormData({
           name: "",
           host: "",
           port: "8728",
           username: "",
           password: "",
+          skipConnectionTest: false,
         })
         onOpenChange(false)
         onSuccess()
+        
+        // Show success message if connection was skipped
+        if (data.connectionSkipped) {
+          alert(data.message)
+        }
       } else {
         const data = await response.json()
         setError(data.error || "Failed to add router")
+        setCanSkip(data.canSkip || false)
       }
     } catch (error) {
       setError("Error adding router")
@@ -71,6 +89,7 @@ export function AddRouterDialog({ open, onOpenChange, onSuccess }: AddRouterDial
           <div className="grid gap-4 py-4">
             {error && (
               <Alert variant="destructive">
+                <AlertTriangle className="h-4 w-4" />
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
@@ -142,6 +161,23 @@ export function AddRouterDialog({ open, onOpenChange, onSuccess }: AddRouterDial
                 required
               />
             </div>
+
+            {canSkip && (
+              <div className="grid grid-cols-4 items-center gap-4">
+                <div className="col-span-4 flex items-center space-x-2">
+                  <Checkbox
+                    id="skipConnectionTest"
+                    checked={formData.skipConnectionTest}
+                    onCheckedChange={(checked) => 
+                      setFormData({ ...formData, skipConnectionTest: !!checked })
+                    }
+                  />
+                  <Label htmlFor="skipConnectionTest" className="text-sm">
+                    Skip connection test (add router without testing connection)
+                  </Label>
+                </div>
+              </div>
+            )}
           </div>
           
           <DialogFooter>

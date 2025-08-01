@@ -212,10 +212,18 @@ export class MikroTikAPI {
 
   async testConnection(): Promise<boolean> {
     try {
-      await this.connect()
+      // Add timeout to prevent hanging
+      const timeoutPromise = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error('Connection timeout')), 10000) // 10 second timeout
+      })
+      
+      const connectionPromise = this.connect()
+      
+      await Promise.race([connectionPromise, timeoutPromise])
       await this.disconnect()
       return true
     } catch (error) {
+      console.log('Connection test failed:', error)
       return false
     }
   }

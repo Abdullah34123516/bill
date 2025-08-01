@@ -37,23 +37,37 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { name, host, port, username, password } = await request.json()
+    const { name, host, port, username, password, skipConnectionTest = false } = await request.json()
 
     if (!name || !host || !username || !password) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
-    // Test connection to MikroTik
-    const api = new MikroTikAPI({
-      host,
-      port: port || 8728,
-      username,
-      password,
-    })
+    // Test connection to MikroTik (optional)
+    let isConnected = true
+    if (!skipConnectionTest) {
+      try {
+        const api = new MikroTikAPI({
+          host,
+          port: port || 8728,
+          username,
+          password,
+        })
 
-    const isConnected = await api.testConnection()
-    if (!isConnected) {
-      return NextResponse.json({ error: 'Failed to connect to MikroTik router' }, { status: 400 })
+        isConnected = await api.testConnection()
+        if (!isConnected) {
+          return NextResponse.json({ 
+            error: 'Failed to connect to MikroTik router. You can skip connection test by checking "Skip Connection Test" option.',
+            canSkip: true 
+          }, { status: 400 })
+        }
+      } catch (error) {
+        console.error('Connection test error:', error)
+        return NextResponse.json({ 
+          error: 'Connection test failed. You can skip connection test by checking "Skip Connection Test" option.',
+          canSkip: true 
+        }, { status: 400 })
+      }
     }
 
     // Create router in database
@@ -65,18 +79,27 @@ export async function POST(request: NextRequest) {
         username,
         password,
         ownerId: session.user.id,
+        isActive: !skipConnectionTest, // Mark as inactive if connection test was skipped
       },
     })
 
-    // Sync existing PPPoE users
-    try {
-      await MikroTikSync.syncCustomers(router.id)
-    } catch (syncError) {
-      console.error('Error syncing customers:', syncError)
-      // Don't fail the router creation if sync fails
+    // Sync existing PPPoE users (only if connection test passed)
+    if (isConnected) {
+      try {
+        await MikroTikSync.syncCustomers(router.id)
+      } catch (syncError) {
+        console.error('Error syncing customers:', syncError)
+        // Don't fail the router creation if sync fails
+      }
     }
 
-    return NextResponse.json(router)
+    return NextResponse.json({
+      ...router,
+      connectionSkipped: skipConnectionTest,
+      message: skipConnectionTest ? 
+        'Router added successfully. Connection test was skipped. Please test connection manually.' : 
+        'Router added and connected successfully.'
+    })
   } catch (error) {
     console.error('Error creating router:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
